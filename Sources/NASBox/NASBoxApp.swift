@@ -18,6 +18,11 @@ struct NASBoxApp: App {
             RootView().environmentObject(model)
         }
         .defaultSize(width: 1180, height: 780)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button(SelfUpdate.menuTitle) { SelfUpdate.checkNow() }
+            }
+        }
 
         WindowGroup("Lecture", for: PlayRequest.self) { $request in
             if let request {
@@ -43,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        // New versions come from the GitHub releases, as for the other apps (at most once a day).
+        SelfUpdate.start(repo: "TmzVQS/NASBox")
         // A NAS watchdog belongs at login: register once; it can be turned off in Appareils.
         if !UserDefaults.standard.bool(forKey: "didOfferLogin") {
             UserDefaults.standard.set(true, forKey: "didOfferLogin")
@@ -73,6 +80,7 @@ private struct MenuContent: View {
         Button("Photos (Immich)") { NSWorkspace.shared.open(model.immichPublicURL) }
         Button("Sauvegarder maintenant") { model.perform(.backupNow) }
         Divider()
+        Button(SelfUpdate.menuTitle) { SelfUpdate.checkNow() }
         Button("Ouvrir NASBox…") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)

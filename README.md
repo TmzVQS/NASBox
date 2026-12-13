@@ -37,9 +37,11 @@ chiffrés de bout en bout. Le client se met aussi à jour tout seul depuis le Ma
   position (ni échange, ni perte, ni rejeu possible). Le Mac mini refuse tout chemin hors de ces dossiers
   (`..`, liens symboliques), n'écrase jamais un fichier (« nom 2.ext ») et écrit dans un fichier temporaire
   renommé à la fin. Une app (`.app`) ou un dossier voyage zippé (ditto), dans les deux sens, et arrive dézippé avec ses liens et ses droits.
-- **Mises à jour** : un client propose la version installée sur le Mac mini et la récupère par la même liaison ;
-  elle n'est installée que si elle porte la même signature que l'app en place (`codesign -R`). Pour mettre à jour
-  les Mac de la maison : `./install.sh` sur le Mac mini, puis « Mettre à jour » sur chaque client.
+- **Mises à jour** : comme les autres apps, NASBox regarde au lancement (une fois par jour au plus) s'il existe
+  une nouvelle release sur GitHub et la propose (menu NASBox → Rechercher les mises à jour…, réglage dans
+  Appareils). Un client peut aussi prendre la version installée sur le Mac mini, par la liaison chiffrée.
+  Dans les deux cas, la nouvelle version n'est installée que si elle porte la même signature que l'app en place
+  (`codesign -R`). Publier : `./release.sh X.Y.Z [notes.md]`.
 - **Thème Jellyfin** : `~/NAS/jellyfin/theme-nasbox.css`, installé par `~/NAS/scripts/theme-jellyfin.sh`
   (ou le bouton de la page Services).
 

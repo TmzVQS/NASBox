@@ -2,7 +2,7 @@
 
 ## Identité git : ne jamais exposer d'adresse e-mail personnelle
 
-Ce dépôt est privé, mais tous les commits doivent utiliser l'identité GitHub « noreply » :
+Ce dépôt est public. Tous les commits doivent utiliser l'identité GitHub « noreply » :
 
 ```sh
 git config user.name  "TmzVQS"

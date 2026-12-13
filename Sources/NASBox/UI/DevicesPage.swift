@@ -17,6 +17,7 @@ struct DevicesPage: View {
                 Text("NASBox \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") — mode \(model.mode == .server ? "serveur (Mac mini)" : "client")")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            UpdatesCard()
         }
     }
 }
@@ -203,5 +204,35 @@ struct PairingView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+/// New versions of NASBox: from GitHub, like the other apps; a client can also take the Mac mini's.
+private struct UpdatesCard: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage(SelfUpdate.automaticKey) private var automatic = true
+    @State private var skipped = SelfUpdate.skippedVersion
+
+    var body: some View {
+        Card {
+            CardTitle(title: "Mises à jour", symbol: "arrow.down.app.fill", tint: .blue)
+            Toggle(SelfUpdate.automaticTitle, isOn: $automatic)
+            Text("Au lancement, une fois par jour au plus, NASBox regarde s'il existe une nouvelle version sur GitHub et la propose avant de l'installer. Elle n'est installée que si elle est signée comme celle-ci."
+                 + (model.mode == .client ? " Ce Mac peut aussi prendre la version du Mac mini, depuis le tableau de bord." : ""))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(SelfUpdate.menuTitle) { SelfUpdate.checkNow() }
+                if let skipped {
+                    Text("Version ignorée : \(skipped)").font(.caption).foregroundStyle(.secondary)
+                    Button("Ne plus l'ignorer") {
+                        SelfUpdate.skippedVersion = nil
+                        self.skipped = nil
+                    }
+                    .buttonStyle(.link)
+                }
+            }
+        }
+        .onAppear { skipped = SelfUpdate.skippedVersion }
     }
 }
