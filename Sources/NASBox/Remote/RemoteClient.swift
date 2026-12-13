@@ -131,12 +131,17 @@ final class RemoteClient: ObservableObject {
         return last.message ?? file.lastPathComponent
     }
 
-    /// Fetches `path` from the NAS into a new file at `file`.
-    func download(_ path: String, to file: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        let (c, first, key, id) = try await stream(Wire.Request(op: .download, path: path))
+    /// Fetches `path` from the NAS into a new file at `file`; returns true when it is a zipped folder or app.
+    @discardableResult
+    func download(_ path: String, to file: URL, size: (@Sendable (Int64) -> Void)? = nil,
+                  progress: @escaping @Sendable (Int64) -> Void) async throws -> Bool {
+        // A big folder is zipped on the Mac mini before the first byte: allow it time.
+        let (c, first, key, id) = try await stream(Wire.Request(op: .download, path: path), firstTimeout: 3600)
         defer { c.cancel() }
-        guard first.ok, let size = first.size else { throw RemoteError.server(first.message ?? "Refusé") }
-        try await ChunkStream.receive(to: file, expected: size, on: c, id: id, key: key, progress: progress)
+        guard first.ok, let total = first.size else { throw RemoteError.server(first.message ?? "Refusé") }
+        size?(total)
+        try await ChunkStream.receive(to: file, expected: total, on: c, id: id, key: key, progress: progress)
+        return first.archive ?? false
     }
 
     /// Fetches the NASBox app installed on the Mac mini, zipped, into `file`; returns its version.
@@ -185,7 +190,7 @@ final class RemoteClient: ObservableObject {
     }
 
     /// Like `send`, but leaves the connection open for the chunks that follow the first answer.
-    private func stream(_ request: Wire.Request) async throws -> (NWConnection, Wire.Response, SymmetricKey, UUID) {
+    private func stream(_ request: Wire.Request, firstTimeout: Double = 60) async throws -> (NWConnection, Wire.Response, SymmetricKey, UUID) {
         let (hosts, key) = try hosts()
         var lastError: Error = Wire.WireError.timeout
         for host in hosts {
@@ -198,7 +203,7 @@ final class RemoteClient: ObservableObject {
             do {
                 let frame = try Wire.seal(fresh, kind: .household, key: key)
                 try await Wire.withTimeout(8) { try await Wire.send(c, frame) }
-                let first = try await answer(on: c, id: fresh.id, key: key, timeout: 60)
+                let first = try await answer(on: c, id: fresh.id, key: key, timeout: firstTimeout)
                 activeHost = host
                 return (c, first, key, fresh.id)
             } catch {

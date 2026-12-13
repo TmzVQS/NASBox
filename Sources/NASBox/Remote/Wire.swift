@@ -54,6 +54,7 @@ enum Wire {
         var entries: [RemoteEntry]?
         var size: Int64?        // download, appUpdate: bytes that follow as chunks
         var version: String?    // appUpdate: the version being sent
+        var archive: Bool?      // download: a folder or app, sent zipped
     }
 
     static let encoder: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; return e }()

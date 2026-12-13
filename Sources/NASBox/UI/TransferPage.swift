@@ -117,24 +117,25 @@ struct TransferPage: View {
         } else {
             Table(entries, selection: $selection) {
                 TableColumn("Nom") { e in
-                    Label(e.name, systemImage: e.isDirectory ? "folder.fill" : icon(e.name))
-                        .foregroundStyle(e.isDirectory ? Color.accentColor : .primary)
+                    Label(e.name, systemImage: e.isPackage == true ? "app.dashed" : e.isDirectory ? "folder.fill" : icon(e.name))
+                        .foregroundStyle(e.isDirectory && e.isPackage != true ? Color.accentColor : .primary)
                 }
-                TableColumn("Taille") { e in Text(e.isDirectory ? "—" : e.size.bytes).foregroundStyle(.secondary) }
+                TableColumn("Taille") { e in Text(e.isDirectory ? (e.isPackage == true ? "App" : "—") : e.size.bytes).foregroundStyle(.secondary) }
                     .width(90)
                 TableColumn("Modifié") { e in Text(e.modified?.formatted(date: .abbreviated, time: .shortened) ?? "").foregroundStyle(.secondary) }
                     .width(150)
             }
             .contextMenu(forSelectionType: RemoteEntry.ID.self) { ids in
-                if let e = entry(ids.first), !e.isDirectory {
-                    Button(model.mode == .server ? "Copier dans Téléchargements" : "Télécharger") { fetch(e) }
+                if let e = entry(ids.first) {
+                    Button(model.mode == .server ? "Copier dans Téléchargements"
+                           : e.isDirectory && e.isPackage != true ? "Télécharger le dossier" : "Télécharger") { fetch(e) }
                 }
                 if let e = entry(ids.first), model.mode == .server {
                     Button("Afficher dans le Finder") { reveal(e) }
                 }
             } primaryAction: { ids in
                 guard let e = entry(ids.first) else { return }
-                if e.isDirectory { folder.append(e.name) } else { fetch(e) }
+                if e.isDirectory && e.isPackage != true { folder.append(e.name) } else { fetch(e) }
             }
             .scrollContentBackground(.hidden)
             .opacity(loading ? 0.5 : 1)

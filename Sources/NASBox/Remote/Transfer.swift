@@ -8,6 +8,7 @@ struct RemoteEntry: Codable, Equatable, Hashable, Identifiable {
     var isDirectory: Bool
     var size: Int64
     var modified: Date?
+    var isPackage: Bool? = nil   // an app or other bundle: fetched whole, not opened
     var id: String { name }
 }
 
@@ -101,7 +102,7 @@ enum FileArea {
     static func list(_ path: String, config: NASConfig) throws -> [RemoteEntry] {
         let (url, _) = try resolve(path, config: config)
         guard isDirectory(url.path) else { throw AreaError.notFound }
-        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .isPackageKey]
         var items = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
                                                                 options: [.skipsHiddenFiles])
         if url.standardizedFileURL.path == volumes.path { items = items.filter(isExternalVolume) }
@@ -109,7 +110,8 @@ enum FileArea {
             guard let v = try? item.resourceValues(forKeys: Set(keys)) else { return nil }
             if item.lastPathComponent.hasSuffix(partialSuffix) { return nil }
             return RemoteEntry(name: item.lastPathComponent, isDirectory: v.isDirectory ?? false,
-                               size: Int64(v.fileSize ?? 0), modified: v.contentModificationDate)
+                               size: Int64(v.fileSize ?? 0), modified: v.contentModificationDate,
+                               isPackage: (v.isPackage ?? false) ? true : nil)
         }
         .sorted { a, b in
             a.isDirectory != b.isDirectory ? a.isDirectory : a.name.localizedStandardCompare(b.name) == .orderedAscending
@@ -262,14 +264,25 @@ enum FileService {
         }
     }
 
-    /// download: an answer with the size, then the chunks.
+    /// download: an answer with the size, then the chunks. A folder or an app goes zipped (ditto keeps
+    /// its links and permissions), and the client unzips it.
     static func download(_ request: Wire.Request, on c: NWConnection, key: SymmetricKey, config: NASConfig) async {
+        let zip = FileManager.default.temporaryDirectory.appendingPathComponent("NASBox-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: zip) }
         do {
             let (url, _) = try FileArea.resolve(request.path ?? "", config: config)
             guard FileArea.exists(url.path) else { throw FileArea.AreaError.notFound }
-            guard !FileArea.isDirectory(url.path) else { throw FileArea.AreaError.notAFile }
-            await respond(Wire.Response(id: request.id, ok: true, size: FileArea.fileSize(url)), on: c, key: key)
-            try await ChunkStream.send(url, on: c, id: request.id, key: key)
+            var source = url
+            if FileArea.isDirectory(url.path) {
+                guard url.path != FileArea.volumes.path else { throw FileArea.AreaError.notAFile }
+                let r = Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", url.path, zip.path])
+                guard r.ok else { throw RemoteClient.RemoteError.server("Compression impossible : \(r.out)") }
+                source = zip
+            }
+            var answer = Wire.Response(id: request.id, ok: true, size: FileArea.fileSize(source))
+            answer.archive = source == zip ? true : nil
+            await respond(answer, on: c, key: key)
+            try await ChunkStream.send(source, on: c, id: request.id, key: key)
         } catch {
             await fail(request, error, on: c, key: key)
         }

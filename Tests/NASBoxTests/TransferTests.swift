@@ -124,6 +124,21 @@ final class TransferTests: XCTestCase {
         let back = out.appendingPathComponent("Essai.app/Contents/MacOS")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: back.appendingPathComponent("Essai").path))
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: back.appendingPathComponent("lien").path), "Essai")
+
+        // And back: an app on the NAS arrives unzipped, still runnable. Listed as an app, not a folder.
+        try FileManager.default.copyItem(at: temp.appendingPathComponent("Essai.app"),
+                                         to: temp.appendingPathComponent("Medias/Jeu.app"))
+        let listed = try await client.list("MEDIAS").first { $0.name == "Jeu.app" }
+        XCTAssertEqual(listed?.isPackage, true)
+        transfers.download("MEDIAS/Jeu.app", name: "Jeu.app", size: 0)
+        for _ in 0..<100 where transfers.active { try await Task.sleep(for: .milliseconds(100)) }
+        let got = try XCTUnwrap(transfers.items.last)
+        XCTAssertEqual(got.state, .done(got.local.lastPathComponent))
+        let exe2 = got.local.appendingPathComponent("Contents/MacOS/Essai")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: exe2.path))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(
+            atPath: got.local.appendingPathComponent("Contents/MacOS/lien").path), "Essai")
+        try? FileManager.default.removeItem(at: got.local)
     }
 
     func testDisksShowExternalVolumesOnly() throws {

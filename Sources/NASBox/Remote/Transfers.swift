@@ -125,8 +125,26 @@ final class Transfers: ObservableObject {
         }
         if let client {
             if item.upload { return try await client.upload(item.local, to: item.remote, progress: progress) }
-            try await client.download(item.remote, to: item.local, progress: progress)
-            return item.local.lastPathComponent
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("NASBox-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            let file = temp.appendingPathComponent("reçu")
+            let archive = try await client.download(item.remote, to: file, size: { [weak self] total in
+                Task { @MainActor in self?.update(id) { $0.total = total } }
+            }, progress: progress)
+            let destination = FileArea.uniqueURL(item.local)   // the name may have been taken meanwhile
+            if archive {
+                // A folder or an app: unzip it, links and permissions included.
+                let out = temp.appendingPathComponent("dézippé")
+                let r = await Task.detached { Shell.run("/usr/bin/ditto", ["-x", "-k", file.path, out.path]) }.value
+                guard r.ok, let inner = try FileManager.default.contentsOfDirectory(at: out, includingPropertiesForKeys: nil).first
+                else { throw RemoteClient.RemoteError.server("Décompression impossible : \(r.out)") }
+                try FileManager.default.moveItem(at: inner, to: destination)
+            } else {
+                try FileManager.default.moveItem(at: file, to: destination)
+            }
+            update(id) { $0.local = destination }
+            return destination.lastPathComponent
         }
         // On the Mac mini: copy straight between folders.
         let config = NASConfig.load()
