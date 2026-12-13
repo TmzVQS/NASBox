@@ -160,7 +160,7 @@ struct TransferPage: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.name).lineLimit(1).truncationMode(.middle)
                         switch item.state {
-                        case .waiting: Text("En attente · \(item.total.bytes)").font(.caption).foregroundStyle(.secondary)
+                        case .waiting: Text(item.package ? "En attente · sera zippé avant l'envoi" : "En attente · \(item.total.bytes)").font(.caption).foregroundStyle(.secondary)
                         case .running:
                             ProgressView(value: item.fraction)
                             Text("\(item.done.bytes) sur \(item.total.bytes)" + (item.speed.map { " · \($0.bytes)/s" } ?? ""))

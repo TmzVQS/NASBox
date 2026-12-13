@@ -10,9 +10,11 @@ final class Transfers: ObservableObject {
         let id = UUID()
         let name: String
         let upload: Bool
-        let local: URL
+        var local: URL
         let remote: String
-        let total: Int64
+        var total: Int64
+        /// An app or other bundle: zipped first, so its links and permissions survive the trip.
+        var package = false
         var done: Int64 = 0
         var state: State = .waiting
         var started: Date?
@@ -40,7 +42,10 @@ final class Transfers: ObservableObject {
     /// Queues `urls` (files and folders, folders keep their tree) for the NAS folder `folder`.
     func upload(_ urls: [URL], into folder: String) {
         for url in urls {
-            if FileArea.isDirectory(url.path) {
+            if NSWorkspace.shared.isFilePackage(atPath: url.path) {
+                let name = url.lastPathComponent + ".zip"
+                enqueue(Item(name: name, upload: true, local: url, remote: folder + "/" + name, total: 0, package: true))
+            } else if FileArea.isDirectory(url.path) {
                 let base = url.deletingLastPathComponent().path
                 let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants])
@@ -100,6 +105,23 @@ final class Transfers: ObservableObject {
         let id = item.id
         let progress: @Sendable (Int64) -> Void = { [weak self] n in
             Task { @MainActor in self?.update(id) { $0.done = n } }
+        }
+        if item.package {
+            let zip = FileManager.default.temporaryDirectory.appendingPathComponent("NASBox-\(UUID().uuidString)")
+                .appendingPathComponent(item.name)
+            defer { try? FileManager.default.removeItem(at: zip.deletingLastPathComponent()) }
+            let source = item.local
+            let r = try await Task.detached { () -> Shell.Result in
+                try FileManager.default.createDirectory(at: zip.deletingLastPathComponent(), withIntermediateDirectories: true)
+                return Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", source.path, zip.path])
+            }.value
+            guard r.ok else { throw RemoteClient.RemoteError.server("Compression impossible : \(r.out)") }
+            var zipped = item
+            zipped.local = zip
+            zipped.package = false
+            zipped.total = FileArea.fileSize(zip)
+            update(item.id) { $0.total = zipped.total }
+            return try await perform(zipped)
         }
         if let client {
             if item.upload { return try await client.upload(item.local, to: item.remote, progress: progress) }

@@ -93,6 +93,39 @@ final class TransferTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: temp.appendingPathComponent("Dehors/x.bin").path))
     }
 
+    func testAppIsZippedWithItsLinksAndPermissions() async throws {
+        let port: UInt16 = 47_895
+        let server = RemoteServer(port: port, keyAccount: "test-household-app")
+        let config = self.config
+        server.config = { config }
+        server.start(advertise: false)
+        defer { server.stop(); Secrets.set(nil, for: "test-household-app") }
+        for _ in 0..<50 where !server.listening { try await Task.sleep(for: .milliseconds(50)) }
+        let client = RemoteClient(port: port)
+        client.unpair()
+        defer { client.unpair() }
+        server.openPairing()
+        try await client.pair(endpoint: nil, host: "127.0.0.1", code: server.pairingCode!)
+
+        let app = temp.appendingPathComponent("Essai.app/Contents/MacOS")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let exe = app.appendingPathComponent("Essai")
+        try Data("#!/bin/sh\necho ok\n".utf8).write(to: exe)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+        try FileManager.default.createSymbolicLink(atPath: app.appendingPathComponent("lien").path, withDestinationPath: "Essai")
+
+        let transfers = Transfers(client: client)
+        transfers.upload([temp.appendingPathComponent("Essai.app")], into: "DONNEES")
+        for _ in 0..<100 where transfers.active { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(transfers.items.first?.state, .done("Essai.app.zip"))
+
+        let out = temp.appendingPathComponent("deballe")
+        XCTAssertTrue(Shell.run("/usr/bin/ditto", ["-x", "-k", temp.appendingPathComponent("Donnees/Essai.app.zip").path, out.path]).ok)
+        let back = out.appendingPathComponent("Essai.app/Contents/MacOS")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: back.appendingPathComponent("Essai").path))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: back.appendingPathComponent("lien").path), "Essai")
+    }
+
     func testVersions() {
         XCTAssertTrue(Updater.isNewer("2.10.0", than: "2.9.3"))
         XCTAssertTrue(Updater.isNewer("2.1", than: "2.0.9"))
