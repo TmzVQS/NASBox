@@ -1,0 +1,77 @@
+# Immich (photos et vidéos perso), d'après le docker-compose.yml officiel
+# (copie dans docker-compose.officiel.yml). Différences :
+#  - la photothèque est sur le disque NAS-Donnees et le conteneur refuse de démarrer
+#    s'il n'est pas branché (create_host_path: false), au lieu d'écrire sur le SSD ;
+#  - la base Postgres est dans un volume Docker sur le SSD interne (rapide) ; Immich
+#    en fait une copie chaque nuit dans la photothèque, donc sur le disque de données ;
+#  - les photos déjà existantes (Photos/Archives) sont montées en lecture seule sur
+#    /mnt/archives, à déclarer comme bibliothèque externe dans Immich ;
+#  - redémarrage « unless-stopped » : un arrêt manuel est respecté.
+name: immich
+
+services:
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
+    volumes:
+      - type: bind
+        source: ${UPLOAD_LOCATION}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ARCHIVES_LOCATION}
+        target: /mnt/archives
+        read_only: true
+        bind:
+          create_host_path: false
+      - /etc/localtime:/etc/localtime:ro
+    env_file:
+      - .env
+    ports:
+      - '2283:2283'
+    depends_on:
+      - redis
+      - database
+    restart: unless-stopped
+    healthcheck:
+      disable: false
+
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-release}
+    volumes:
+      - model-cache:/cache
+    env_file:
+      - .env
+    environment:
+      MACHINE_LEARNING_MODEL_REVISION: v2
+    restart: unless-stopped
+    healthcheck:
+      disable: false
+
+  redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+    restart: unless-stopped
+
+  database:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_DB: ${DB_DATABASE_NAME}
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    volumes:
+      - immich-db:/var/lib/postgresql/data
+    shm_size: 128mb
+    restart: unless-stopped
+    healthcheck:
+      disable: false
+
+volumes:
+  model-cache:
+  immich-db:
