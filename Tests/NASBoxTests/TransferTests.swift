@@ -126,6 +126,18 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: back.appendingPathComponent("lien").path), "Essai")
     }
 
+    func testDisksShowExternalVolumesOnly() throws {
+        let names = try FileArea.list("DISQUES", config: config).map(\.name)
+        XCTAssertFalse(names.contains("Macintosh HD"), "the Mac's own disk is never offered")
+        XCTAssertThrowsError(try FileArea.makeFolder("DISQUES/Nouveau", config: config), "no folder in /Volumes itself")
+        XCTAssertThrowsError(try FileArea.resolve("DISQUES/Macintosh HD/Users", config: config))
+        // Backups: readable, never writable, even when reached through the disk that holds them.
+        let backup = temp.appendingPathComponent("Sauvegarde/Copies")
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try FileArea.checkWritable("DISQUES/x/y/z", url: backup.appendingPathComponent("f"), config: config))
+        XCTAssertNoThrow(try FileArea.checkWritable("MEDIAS/Films/f", url: temp.appendingPathComponent("Medias/Films/f"), config: config))
+    }
+
     func testVersions() {
         XCTAssertTrue(Updater.isNewer("2.10.0", than: "2.9.3"))
         XCTAssertTrue(Updater.isNewer("2.1", than: "2.0.9"))

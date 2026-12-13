@@ -11,16 +11,20 @@ struct RemoteEntry: Codable, Equatable, Hashable, Identifiable {
     var id: String { name }
 }
 
-/// What a paired device may browse and write: the Médias and Données folders, nothing else.
-/// Paths look like "MEDIAS/Films/Le film.mkv": the role key, then the path inside that role.
+/// What a paired device may browse and write: the Médias and Données folders, and every external disk
+/// ("DISQUES/Save Disk MSI/Jeux"), never the Mac's own disk. The backups can be read, not written.
+/// Paths look like "MEDIAS/Films/Le film.mkv": the root key, then the path inside it.
 enum FileArea {
     static let roots: [(key: String, title: String, symbol: String)] = [
         ("MEDIAS", "Médias", "film.stack"),
         ("DONNEES", "Données", "folder.fill.badge.person.crop"),
+        ("DISQUES", "Disques", "externaldrive.fill"),
     ]
 
+    static let volumes = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+
     enum AreaError: LocalizedError {
-        case badPath, notMounted(String), notFound, notAFile, noSpace, sizeMismatch
+        case badPath, notMounted(String), notFound, notAFile, noSpace, sizeMismatch, readOnly
         var errorDescription: String? {
             switch self {
             case .badPath: return "Chemin refusé"
@@ -29,6 +33,7 @@ enum FileArea {
             case .notAFile: return "Ce n'est pas un fichier"
             case .noSpace: return "Pas assez de place sur le NAS"
             case .sizeMismatch: return "Transfert incomplet"
+            case .readOnly: return "Ici, on peut lire mais pas écrire (sauvegardes, ou liste des disques)"
             }
         }
     }
@@ -36,6 +41,7 @@ enum FileArea {
     /// The role's folder, if it is there: a mounted volume, or a folder on one.
     static func rootURL(_ key: String, config: NASConfig) throws -> URL {
         guard let root = roots.first(where: { $0.key == key }) else { throw AreaError.badPath }
+        if key == "DISQUES" { return volumes }
         let path = config.role(key).path
         // Under /Volumes the disk must really be mounted, not a stray folder left on the startup disk.
         let present = path.hasPrefix("/Volumes/") ? NASConfig.isMounted(path) : isDirectory(path)
@@ -49,10 +55,35 @@ enum FileArea {
         guard let key = parts.first else { throw AreaError.badPath }
         let rest = parts.dropFirst()
         guard !rest.contains(where: { $0 == "." || $0 == ".." || $0.contains("\0") }) else { throw AreaError.badPath }
-        let root = try rootURL(key, config: config)
-        let url = rest.reduce(root) { $0.appendingPathComponent($1) }
+        var root = try rootURL(key, config: config)
+        if key == "DISQUES", let disk = rest.first {
+            // Inside a disk, that disk is the root: it must be an external volume really mounted there.
+            root = volumes.appendingPathComponent(disk, isDirectory: true)
+            guard isExternalVolume(root) else { throw AreaError.badPath }
+        }
+        let base = key == "DISQUES" ? volumes : root   // DISQUES paths start with the disk's name
+        let url = rest.reduce(base) { $0.appendingPathComponent($1) }
         try checkInside(url, root: root)
         return (url, root)
+    }
+
+    /// A disk plugged into the Mac (not its startup disk, a disk image or the recovery volume).
+    static func isExternalVolume(_ url: URL) -> Bool {
+        guard NASConfig.isMounted(url.path),
+              let v = try? url.resourceValues(forKeys: [.volumeIsInternalKey, .volumeIsBrowsableKey, .volumeURLKey]),
+              v.volume?.standardizedFileURL.path == url.standardizedFileURL.path else { return false }
+        return !(v.volumeIsInternal ?? true) && (v.volumeIsBrowsable ?? false)
+    }
+
+    /// Writing is refused in the list of disks itself and anywhere in the backups.
+    static func checkWritable(_ path: String, url: URL, config: NASConfig) throws {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
+        if parts.first == "DISQUES" && parts.count < 3 { throw AreaError.readOnly }
+        let backup = URL(fileURLWithPath: config.role("SAUVEGARDE").path).resolvingSymlinksInPath().standardizedFileURL.path
+        var probe = url.standardizedFileURL
+        while !exists(probe.path) && probe.path.count > 1 { probe.deleteLastPathComponent() }
+        let real = probe.resolvingSymlinksInPath().standardizedFileURL.path
+        if real == backup || real.hasPrefix(backup + "/") { throw AreaError.readOnly }
     }
 
     /// The deepest part of `url` that exists (without following a final link) must resolve inside `root`.
@@ -71,8 +102,9 @@ enum FileArea {
         let (url, _) = try resolve(path, config: config)
         guard isDirectory(url.path) else { throw AreaError.notFound }
         let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
-        let items = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
+        var items = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys,
                                                                 options: [.skipsHiddenFiles])
+        if url.standardizedFileURL.path == volumes.path { items = items.filter(isExternalVolume) }
         return items.compactMap { item -> RemoteEntry? in
             guard let v = try? item.resourceValues(forKeys: Set(keys)) else { return nil }
             if item.lastPathComponent.hasSuffix(partialSuffix) { return nil }
@@ -86,6 +118,7 @@ enum FileArea {
 
     static func makeFolder(_ path: String, config: NASConfig) throws {
         let (url, root) = try resolve(path, config: config)
+        try checkWritable(path, url: url, config: config)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         try checkInside(url, root: root)
     }
@@ -95,6 +128,7 @@ enum FileArea {
     /// Where an incoming file goes: its folder is created, and a name already taken becomes "name 2.ext".
     static func prepareUpload(_ path: String, size: Int64, config: NASConfig) throws -> URL {
         let (url, root) = try resolve(path, config: config)
+        try checkWritable(path, url: url, config: config)
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try checkInside(folder, root: root)

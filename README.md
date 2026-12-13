@@ -30,12 +30,13 @@ chiffrés de bout en bout. Le client se met aussi à jour tout seul depuis le Ma
 - **Films et séries** : médiathèque native sur l'API Jellyfin (affiches, fiches, épisodes, reprise, lecture
   AVPlayer — directe pour MP4/MOV, HLS convertie par Jellyfin pour le reste).
 - **Photos** : l'interface d'Immich intégrée.
-- **Transferts** : parcourir Médias et Données, envoyer des fichiers ou des dossiers (bouton ou glisser-déposer),
+- **Transferts** : parcourir Médias, Données et **Disques** (chaque disque externe du Mac mini en entier, jamais
+  son disque interne ; les sauvegardes en lecture seule), envoyer des fichiers ou des dossiers (bouton ou glisser-déposer),
   télécharger, créer des dossiers. Tout passe par la liaison chiffrée de NASBox (Wi-Fi à la maison, Tailscale
   ailleurs) : le contenu part en morceaux de 1 Mo, chacun scellé en ChaCha20-Poly1305 et lié à la requête et à sa
-  position (ni échange, ni perte, ni rejeu possible). Le Mac mini refuse tout chemin hors de Médias et Données
+  position (ni échange, ni perte, ni rejeu possible). Le Mac mini refuse tout chemin hors de ces dossiers
   (`..`, liens symboliques), n'écrase jamais un fichier (« nom 2.ext ») et écrit dans un fichier temporaire
-  renommé à la fin.
+  renommé à la fin. Une app (`.app`) est zippée avant l'envoi, pour garder ses liens et ses droits.
 - **Mises à jour** : un client propose la version installée sur le Mac mini et la récupère par la même liaison ;
   elle n'est installée que si elle porte la même signature que l'app en place (`codesign -R`). Pour mettre à jour
   les Mac de la maison : `./install.sh` sur le Mac mini, puis « Mettre à jour » sur chaque client.
