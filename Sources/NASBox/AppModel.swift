@@ -77,6 +77,7 @@ final class AppModel: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Disks.forgetCache()
                 Task { @MainActor in await self?.refresh() }
             }
         }

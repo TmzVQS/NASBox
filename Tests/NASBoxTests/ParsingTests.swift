@@ -31,6 +31,8 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(Disks.physicalDisk(fromInfo: ["APFSPhysicalStores": [["APFSPhysicalStore": "disk6s2"]],
                                                      "ParentWholeDisk": "disk7"]), "disk6")
         XCTAssertEqual(Disks.physicalDisk(fromInfo: ["ParentWholeDisk": "disk5"]), "disk5")
+        XCTAssertTrue(Disks.isAsleep("Device is in STANDBY mode, exit(2)"))
+        XCTAssertFalse(Disks.isAsleep("SMART overall-health self-assessment test result: PASSED"))
     }
 
     func testSmart() {

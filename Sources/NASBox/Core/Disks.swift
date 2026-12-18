@@ -44,8 +44,49 @@ enum Disks {
         .sorted { ($0.isInternal ? 0 : 1, $0.name) < ($1.isInternal ? 0 : 1, $1.name) }
     }
 
-    /// The physical disk (e.g. disk4) behind a mounted volume, seen through APFS containers.
+    /// The status is rebuilt every 30 s, day and night. `diskutil info` takes 0.6 s per external volume (5 s when it
+    /// wakes the disks) and `smartctl` kept the hard disks from ever spinning down: both are remembered.
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var disks: [String: String?] = [:]
+        var smart: [String: (health: SmartHealth, at: Date)] = [:]
+    }
+    private static let cache = Cache()
+    /// SMART health is read again after this delay (a failing disk also shows in the daily health script).
+    static let smartMaxAge: TimeInterval = 6 * 3600
+
+    /// A volume was mounted or unmounted: disk numbers may have changed.
+    static func forgetCache() {
+        cache.lock.lock(); defer { cache.lock.unlock() }
+        cache.disks.removeAll()
+        cache.smart.removeAll()
+    }
+
+    /// The physical disk behind a mounted volume, remembered while it stays mounted.
     static func physicalDisk(for mountPoint: String) -> String? {
+        cache.lock.lock()
+        if let known = cache.disks[mountPoint] { cache.lock.unlock(); return known }
+        cache.lock.unlock()
+        let d = readPhysicalDisk(for: mountPoint)
+        // Not remembered when diskutil did not answer: asked again next time
+        if d != nil { cache.lock.lock(); cache.disks[mountPoint] = d; cache.lock.unlock() }
+        return d
+    }
+
+    /// SMART health, read at most every `smartMaxAge`; a disk asleep is left asleep (the last answer is kept).
+    static func smart(_ disk: String) -> SmartHealth {
+        cache.lock.lock()
+        let last = cache.smart[disk]
+        cache.lock.unlock()
+        if let last, Date().timeIntervalSince(last.at) < smartMaxAge { return last.health }
+        // First reading: wake the disk once to know its state; afterwards, never
+        guard let fresh = smart(disk: disk, wake: last == nil) else { return last?.health ?? .unavailable }
+        cache.lock.lock(); cache.smart[disk] = (fresh, Date()); cache.lock.unlock()
+        return fresh
+    }
+
+    /// The physical disk (e.g. disk4) behind a mounted volume, seen through APFS containers.
+    static func readPhysicalDisk(for mountPoint: String) -> String? {
         let r = Shell.run("/usr/sbin/diskutil", ["info", "-plist", mountPoint])
         guard r.ok,
               let plist = try? PropertyListSerialization.propertyList(from: Data(r.out.utf8), format: nil) as? [String: Any]
@@ -70,14 +111,22 @@ enum Disks {
     static let smartctl = ["/opt/homebrew/sbin/smartctl", "/opt/homebrew/bin/smartctl", "/usr/local/sbin/smartctl"]
         .first { FileManager.default.isExecutableFile(atPath: $0) }
 
-    static func smart(disk: String) -> SmartHealth {
+    /// nil: the disk is asleep and `wake` is false (smartctl `-n standby` does not spin it up).
+    static func smart(disk: String, wake: Bool = true) -> SmartHealth? {
         guard let tool = smartctl else { return .unavailable }
+        let standby = wake ? [] : ["-n", "standby"]
         // Many USB bays only answer through SAT pass-through.
-        for args in [["-H", disk], ["-d", "sat", "-H", disk]] {
-            let health = parseSmart(Shell.run(tool, args).out)
+        for args in [standby + ["-H", disk], standby + ["-d", "sat", "-H", disk]] {
+            let out = Shell.run(tool, args).out
+            if isAsleep(out) { return nil }
+            let health = parseSmart(out)
             if health != .unavailable { return health }
         }
         return .unavailable
+    }
+
+    static func isAsleep(_ output: String) -> Bool {
+        output.contains("STANDBY mode") || output.contains("SLEEP mode")
     }
 
     static func parseSmart(_ output: String) -> SmartHealth {

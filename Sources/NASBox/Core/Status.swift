@@ -101,14 +101,14 @@ enum StatusProbe {
                 return NASStatus.Disk(role: role.key, title: role.title, detail: role.detail, name: name,
                                       path: role.path, mounted: mounted,
                                       total: v?.total ?? 0, free: v?.free ?? 0,
-                                      smart: v.flatMap { Disks.physicalDisk(for: $0.url.path) }.map(Disks.smart),
+                                      smart: v.flatMap { Disks.physicalDisk(for: $0.url.path) }.map { Disks.smart($0) },
                                       isInternal: false, volume: v?.url.path)
             }
             let hosts = Set(disks.compactMap(\.volume))
             for v in volumes where !hosts.contains(v.url.path) && !config.roles.contains(where: { $0.path == v.url.path }) {
                 disks.append(NASStatus.Disk(role: nil, title: v.name, detail: v.format, name: v.name, path: v.url.path,
                                             mounted: true, total: v.total, free: v.free,
-                                            smart: v.isInternal ? nil : Disks.physicalDisk(for: v.url.path).map(Disks.smart),
+                                            smart: v.isInternal ? nil : Disks.physicalDisk(for: v.url.path).map { Disks.smart($0) },
                                             isInternal: v.isInternal))
             }
             let etat = NASConfig.dir.appendingPathComponent("etat")
