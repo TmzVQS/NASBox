@@ -3,6 +3,17 @@ import ServiceManagement
 import SwiftUI
 
 @main
+enum Entry {
+    static func main() {
+        // Launched by the nightly agent. macOS denies external disks to a bare /bin/bash agent
+        // ("Operation not permitted"); run through NASBox, the script uses the access given to NASBox.
+        if CommandLine.arguments.contains("--sauvegarde") {
+            exit(Shell.run("/bin/bash", [NASConfig.scripts.appendingPathComponent("sauvegarde.sh").path]).status)
+        }
+        NASBoxApp.main()
+    }
+}
+
 struct NASBoxApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()

@@ -9,7 +9,12 @@ SCRIPTS="$NAS_DIR/scripts"
 AGENTS="$HOME/Library/LaunchAgents"
 mkdir -p "$AGENTS"
 
+# La sauvegarde passe par NASBox : macOS refuse les disques externes à un agent /bin/bash.
+NASBOX="/Applications/NASBox.app/Contents/MacOS/NASBox"
+
 agent() { # nom, script, plist supplémentaire
+    local programme="<string>/bin/bash</string><string>$SCRIPTS/$2</string>"
+    [ "$1" = sauvegarde ] && [ -x "$NASBOX" ] && programme="<string>$NASBOX</string><string>--sauvegarde</string>"
     local label="com.tmzvqs.nas.$1" f="$AGENTS/com.tmzvqs.nas.$1.plist"
     cat > "$f" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,7 +22,7 @@ agent() { # nom, script, plist supplémentaire
 <plist version="1.0">
 <dict>
     <key>Label</key><string>$label</string>
-    <key>ProgramArguments</key><array><string>/bin/bash</string><string>$SCRIPTS/$2</string></array>
+    <key>ProgramArguments</key><array>$programme</array>
     <key>StandardOutPath</key><string>$LOGS/$1.log</string>
     <key>StandardErrorPath</key><string>$LOGS/$1.log</string>
     <key>LowPriorityIO</key><true/>

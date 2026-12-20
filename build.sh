@@ -33,6 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key>     <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>       <true/>
     <key>NSLocalNetworkUsageDescription</key> <string>NASBox se connecte au Mac mini qui sert de NAS sur le réseau local.</string>
+    <key>NSRemovableVolumesUsageDescription</key> <string>NASBox copie chaque nuit tes photos et documents sur le disque du NAS.</string>
     <key>NSBonjourServices</key>             <array><string>_nasbox._tcp</string></array>
     <key>NSAppTransportSecurity</key>        <dict><key>NSAllowsArbitraryLoads</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSHumanReadableCopyright</key>      <string>NASBox</string>

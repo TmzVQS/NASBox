@@ -20,11 +20,14 @@ RSYNC=/opt/homebrew/bin/rsync
 [ -x "$RSYNC" ] || echec "rsync manquant : brew install rsync"
 
 COPIES="$SAUVEGARDE/Copies"
+# Accès refusé par macOS : le dire clairement, au lieu de laisser chaque copie échouer.
+ls "$SAUVEGARDE" >/dev/null 2>&1 && ls "$DONNEES" >/dev/null 2>&1 \
+    || echec "macOS refuse l'accès au disque : Réglages Système › Confidentialité et sécurité › Fichiers et dossiers › NASBox › Volumes amovibles"
 mkdir -p "$COPIES" || echec "impossible d'écrire sur $(basename "$SAUVEGARDE")"
 AUJOURDHUI="$(date +%Y-%m-%d)"
 PRECEDENTE="$(ls -1 "$COPIES" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | grep -v "$AUJOURDHUI" | sort | tail -1)"
 CIBLE="$COPIES/$AUJOURDHUI"
-mkdir -p "$CIBLE"
+mkdir -p "$CIBLE" || echec "impossible d'écrire sur $(basename "$SAUVEGARDE")"
 
 erreurs=0
 for src in "${A_SAUVEGARDER[@]}"; do
@@ -40,7 +43,7 @@ for src in "${A_SAUVEGARDER[@]}"; do
     "$RSYNC" -a --delete --numeric-ids ${lien[@]+"${lien[@]}"} \
         --exclude='.DS_Store' --exclude='.Spotlight-V100' --exclude='.Trashes' --exclude='.fseventsd' \
         --exclude='Immich/thumbs/' --exclude='Immich/encoded-video/' \
-        "$src/" "$dest/" || { erreurs=$((erreurs + 1)); log "erreur rsync ($?) sur $src"; }
+        "$src/" "$dest/" || { code=$?; erreurs=$((erreurs + 1)); log "erreur rsync ($code) sur $src"; }
 done
 ln -sfn "$AUJOURDHUI" "$COPIES/derniere"
 
