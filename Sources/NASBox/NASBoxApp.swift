@@ -51,6 +51,26 @@ struct NASBoxApp: App {
     }
 }
 
+/// The nightly backup agent runs this very app. macOS ties a loaded agent to the exact build it knew:
+/// the first run after an update is refused ("Launch Constraint Violation"), which would cost a whole night.
+enum BackupAgent {
+    static let label = "com.tmzvqs.nas.sauvegarde"
+    private static let versionKey = "backupAgent.version"
+
+    static func reloadAfterUpdate() {
+        let plist = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+        let lock = NASConfig.dir.appendingPathComponent("etat/sauvegarde.verrou")
+        guard AppMode.current == .server, FileManager.default.fileExists(atPath: plist.path),
+              UserDefaults.standard.string(forKey: versionKey) != SelfUpdate.currentVersion,
+              !FileManager.default.fileExists(atPath: lock.path) else { return }   // a backup is running: next launch
+        let domain = "gui/\(getuid())"
+        Shell.run("/bin/launchctl", ["bootout", "\(domain)/\(label)"])
+        if Shell.run("/bin/launchctl", ["bootstrap", domain, plist.path]).ok {
+            UserDefaults.standard.set(SelfUpdate.currentVersion, forKey: versionKey)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Demo.on {   // screenshots: a roomy window whatever size was saved
@@ -61,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // New versions come from the GitHub releases, as for the other apps (at most once a day).
         SelfUpdate.start(repo: "TmzVQS/NASBox")
+        BackupAgent.reloadAfterUpdate()
         // A NAS watchdog belongs at login: register once; it can be turned off in Appareils.
         if !UserDefaults.standard.bool(forKey: "didOfferLogin") {
             UserDefaults.standard.set(true, forKey: "didOfferLogin")

@@ -10,8 +10,14 @@ exec >> "$LOGS/sauvegarde.log" 2>&1
 echec() { log "ÉCHEC : $1"; etat sauvegarde false "$1"; notifier "Sauvegarde du NAS échouée" "$1"; exit 1; }
 
 VERROU="$ETAT/sauvegarde.verrou"
-mkdir "$VERROU" 2>/dev/null || { log "Une sauvegarde est déjà en cours"; exit 0; }
-trap 'rmdir "$VERROU"' EXIT
+if ! mkdir "$VERROU" 2>/dev/null; then
+    # Verrou laissé par une sauvegarde interrompue (coupure de courant…) : sans ce contrôle, plus aucune ne partirait.
+    pid="$(cat "$VERROU/pid" 2>/dev/null)"
+    if [ -n "$pid" ] && ps -p "$pid" -o command= | grep -q sauvegarde; then log "Une sauvegarde est déjà en cours"; exit 0; fi
+    log "Verrou d'une sauvegarde interrompue : repris"
+fi
+echo $$ > "$VERROU/pid"
+trap 'rm -f "$VERROU/pid"; rmdir "$VERROU"' EXIT
 
 log "── Début de la sauvegarde"
 monte "$SAUVEGARDE" || echec "le disque $(basename "$SAUVEGARDE") n'est pas branché"
