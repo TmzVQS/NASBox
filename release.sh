@@ -21,7 +21,7 @@ NAME="NASBox"                       # nom affiché
 REPO="TmzVQS/NASBox"
 APP="dist/NASBox.app"
 ASSET="NASBox"                      # préfixe du zip
-BUILD="./install.sh"                # compile et installe dans /Applications
+BUILD="${BUILD:-./install.sh}"                # compile et installe dans /Applications (BUILD=./build.sh : sans installer)
 # ─────────────────────────────────────────────────────────────────────────────
 
 VERSION="${1:-}"
